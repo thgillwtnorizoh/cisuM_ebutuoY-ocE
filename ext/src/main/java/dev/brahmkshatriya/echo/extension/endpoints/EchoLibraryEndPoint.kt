@@ -27,6 +27,10 @@ class EchoLibraryEndPoint(override val api: YoutubeiApi) : ApiEndpoint() {
                 put("browseId", id)
             }
         }
+        // Without this a rejected session shows up as an empty library.
+        check(response.status.value in 200..299) {
+            "YouTube Music refused the library request (HTTP ${response.status.value}). Log in again."
+        }
         val data: YoutubeiBrowseResponse = response.body()
 
         val contents =

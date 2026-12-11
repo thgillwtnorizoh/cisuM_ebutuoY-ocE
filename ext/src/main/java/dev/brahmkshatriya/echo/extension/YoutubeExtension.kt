@@ -379,7 +379,10 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
             api.userAuthState = null
         } else {
             val cookie = user.extras["cookie"] ?: throw Exception("No cookie")
-            val auth = user.extras["auth"] ?: throw Exception("No auth")
+            // The saved hash carries the time of login, so sign again from the cookie.
+            val auth = CookieParser.getSapisid(CookieParser.parse(cookie))
+                ?.let { CookieParser.generateSapisidHash(it) }
+                ?: user.extras["auth"] ?: throw Exception("No auth")
 
             val headers = io.ktor.http.headers {
                 append("cookie", cookie)
