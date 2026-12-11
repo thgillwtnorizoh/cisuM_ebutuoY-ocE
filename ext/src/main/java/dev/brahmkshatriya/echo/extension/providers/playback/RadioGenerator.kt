@@ -50,12 +50,14 @@ class RadioGenerator(
                 song.toTrack(thumbnailQuality, artistNameResolver)
             }
             check(tracks.isNotEmpty()) { "YouTube radio returned an empty playlist" }
+            // The radio starts with its own seed, which is already in the queue.
+            val upNext = tracks.filterNot { it.id == track.id }
 
             Radio(
                 id = id,
                 title = "${track.title} Radio",
                 extras = mutableMapOf<String, String>().apply {
-                    put("tracks", json.encodeToString(tracks))
+                    put("tracks", json.encodeToString(upNext))
                     result.continuation?.let { put("cont", it) }
                 }
             )

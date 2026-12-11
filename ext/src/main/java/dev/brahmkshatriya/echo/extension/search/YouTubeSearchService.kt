@@ -119,7 +119,10 @@ class YouTubeSearchService(
             Shelf.Lists.Tracks(
                 id = shelfId,
                 title = title,
-                list = items.filterIsInstance<Track>()
+                list = items.filterIsInstance<Track>(),
+                // Echo queues every song of a side-scrolling list. From a vertical one it
+                // queues only the tapped song, so that song's radio follows.
+                type = Shelf.Lists.Type.Grid
             )
         } else {
             Shelf.Lists.Items(
