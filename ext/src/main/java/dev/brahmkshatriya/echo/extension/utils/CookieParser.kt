@@ -15,7 +15,9 @@ object CookieParser {
     }
 
     fun getSapisid(cookieMap: Map<String, String>): String? {
-        return cookieMap["SAPISID"]?.takeIf { it.isNotEmpty() }
+        // Some sign-ins only expose the secure variant, which signs requests the same way.
+        return listOf("SAPISID", "__Secure-3PAPISID")
+            .firstNotNullOfOrNull { name -> cookieMap[name]?.takeIf { it.isNotEmpty() } }
     }
 
      //Generate SAPISIDHASH for YouTube Music API authentication.
