@@ -17,6 +17,12 @@ kotlin {
     jvmToolchain(17)
 }
 
+sourceSets {
+    named("test") {
+        java.exclude("**/ExtensionUnitTest.kt")
+    }
+}
+
 fun <T : ModuleDependency> T.excludeKotlin() {
     exclude("org.jetbrains.kotlin", "kotlin-stdlib")
     exclude("org.jetbrains.kotlinx", "kotlinx-coroutines-core")
@@ -26,9 +32,9 @@ dependencies {
     compileOnly(libs.echo.common)
     compileOnly(libs.kotlin.stdlib)
 
-    api(libs.ytmkt) { 
+    api(project(":ytm-kt-local")) {
         excludeKotlin()
-    }  
+    }
     implementation(libs.newpipe) { excludeKotlin() }
     implementation(libs.ktor.client.core) { excludeKotlin() }
     implementation(libs.ktor.client.cio) { excludeKotlin() }
@@ -101,13 +107,13 @@ tasks {
         }
     }
     
-    // Enable test tasks now that we have proper implementations
     test {
-        enabled = false
+        enabled = true
+        exclude("**/ExtensionUnitTest.class")
     }
     
     compileTestKotlin {
-        enabled = false
+        enabled = true
     }
 }
 

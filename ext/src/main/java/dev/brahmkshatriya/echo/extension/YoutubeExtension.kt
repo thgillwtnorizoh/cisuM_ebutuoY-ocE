@@ -56,6 +56,7 @@ import dev.brahmkshatriya.echo.extension.endpoints.GoogleAccountResponse
 import dev.brahmkshatriya.echo.extension.utils.CookieParser
 import dev.brahmkshatriya.echo.extension.providers.ExtensionComponents
 import dev.toastbits.ytmkt.impl.youtubei.YoutubeiApi
+import sh.syk.kmpresources.library.model.Locale
 import dev.toastbits.ytmkt.impl.youtubei.YoutubeiAuthenticationState
 import dev.toastbits.ytmkt.model.external.PlaylistEditor
 import dev.toastbits.ytmkt.model.external.SongLikedStatus
@@ -119,9 +120,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
         components = ExtensionComponents(api, settings, json)
     }
 
-    val api = YoutubeiApi(
-        data_language = ENGLISH
-    )
+    val api = YoutubeiApi(dataLocale = Locale.parse(ENGLISH))
 
     private val language = ENGLISH
     
@@ -154,7 +153,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
                     params = tab?.id, continuation = continuation
                 ).getOrThrow()
                 val data = result.layouts.map { itemLayout ->
-                    itemLayout.toShelf(api, SINGLES, thumbnailQuality)
+                    itemLayout.toShelf(api, SINGLES, thumbnailQuality, components.artistNameResolver)
                 }
                 Page(data, result.ctoken)
             }
@@ -176,7 +175,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
         return if (relatedId != null) {
             try {
                 songFeedEndPoint.getSongFeed(browseId = relatedId).getOrThrow().layouts.map {
-                    it.toShelf(api, SINGLES, thumbnailQuality)
+                    it.toShelf(api, SINGLES, thumbnailQuality, components.artistNameResolver)
                 }
             } catch (e: Exception) {
                 emptyList()
@@ -256,7 +255,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
             album.id, null, thumbnailQuality
         )
         trackMap[ytmPlaylist.id] = data
-        return ytmPlaylist.toAlbum(false, HIGH)
+        return ytmPlaylist.toAlbum(false, HIGH, components.artistNameResolver)
     }
 
     override suspend fun loadTracks(album: Album): Feed<Track>? = trackMap[album.id]?.toFeed()
@@ -267,21 +266,21 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
                 .getOrThrow()
 
         return result.layouts?.map {
-            val title = it.title?.getString(ENGLISH)
+            val title = it.title?.get(Locale.parse(ENGLISH))
             val single = title == SINGLES
             Shelf.Lists.Items(
-                id = it.title?.getString(language)?.hashCode()?.toString() ?: "Unknown",
-                title = it.title?.getString(language) ?: "Unknown",
-                subtitle = it.subtitle?.getString(language),
+                id = it.title?.get(Locale.parse(language))?.hashCode()?.toString() ?: "Unknown",
+                title = it.title?.get(Locale.parse(language)) ?: "Unknown",
+                subtitle = it.subtitle?.get(Locale.parse(language)),
                 list = it.items?.mapNotNull { item ->
-                    item.toEchoMediaItem(single, thumbnailQuality)
+                    item.toEchoMediaItem(single, thumbnailQuality, components.artistNameResolver)
                 } ?: emptyList(),
                 more = it.view_more?.getBrowseParamsData()?.let { param ->
                     PagedData.Single {
                         val data = artistMoreEndpoint.load(param)
                         data.map { row ->
                             row.items.mapNotNull { item ->
-                                item.toEchoMediaItem(single, thumbnailQuality)
+                                item.toEchoMediaItem(single, thumbnailQuality, components.artistNameResolver)
                             }
                         }.flatten()
                     }.let { mediaItems ->
@@ -302,7 +301,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
     override suspend fun loadArtist(artist: Artist): Artist {
         val result = artistEndPoint.loadArtist(artist.id)
         loadedArtist = result
-        return result.toArtist(HIGH)
+        return components.artistNameResolver.resolve(listOf(result)).single().toArtist(HIGH)
     }
 
     override suspend fun loadFeed(playlist: Playlist): Feed<Shelf>? {
@@ -322,7 +321,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
                 }
             } else {
                 songRelatedEndpoint.loadFromPlaylist(cont).getOrNull()?.map { 
-                    it.toShelf(api, language, thumbnailQuality) 
+                    it.toShelf(api, language, thumbnailQuality, components.artistNameResolver)
                 } ?: emptyList()
             }
         } catch (e: Exception) {
@@ -344,7 +343,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
             thumbnailQuality
         )
         trackMap[ytmPlaylist.id] = data
-        return ytmPlaylist.toPlaylist(HIGH, related)
+        return ytmPlaylist.toPlaylist(HIGH, components.artistNameResolver, related)
     }
 
     override suspend fun loadTracks(playlist: Playlist): Feed<Track> = trackMap[playlist.id]?.toFeed() ?: listOf<Track>().toFeed()
@@ -373,7 +372,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
 
     override fun setLoginUser(user: User?) {
         if (user == null) {
-            api.user_auth_state = null
+            api.userAuthState = null
         } else {
             val cookie = user.extras["cookie"] ?: throw Exception("No cookie")
             val auth = user.extras["auth"] ?: throw Exception("No auth")
@@ -384,13 +383,13 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
             }
             val authenticationState =
                 dev.toastbits.ytmkt.impl.youtubei.YoutubeiAuthenticationState(api, headers, user.id.ifEmpty { null })
-            api.user_auth_state = authenticationState
+            api.userAuthState = authenticationState
         }
-        api.visitor_id = runCatching { kotlinx.coroutines.runBlocking { components.visitorEndpoint.getVisitorId() } }.getOrNull()
+        api.visitorId = runCatching { kotlinx.coroutines.runBlocking { components.visitorEndpoint.getVisitorId() } }.getOrNull()
     }
 
     override suspend fun getCurrentUser(): User? {
-        val headers = api.user_auth_state?.headers ?: return null
+        val headers = api.userAuthState?.headers ?: return null
         return runCatching {
             val response = api.client.request("https://music.youtube.com/getAccountSwitcherEndpoint") {
                 headers {
@@ -425,7 +424,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
     override suspend fun getMarkAsPlayedDuration(details: TrackDetails): Long? = 30000L
 
     override suspend fun onMarkAsPlayed(details: TrackDetails) {
-        val authState = api.user_auth_state ?: return
+        val authState = api.userAuthState ?: return
         val endpoint = authState.MarkSongAsWatched ?: return
         try {
             val result = endpoint.markSongAsWatched(details.track.id)
@@ -506,16 +505,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
         val pagedData = PagedData.Single {
             val lyricsId = track.extras["lyricsId"] ?: return@Single listOf()
             val data = lyricsEndPoint.getLyrics(lyricsId) ?: return@Single listOf()
-            val lyrics = data.first.map {
-                it.cueRange.run {
-                    Lyrics.Item(
-                        it.lyricLine,
-                        startTimeMilliseconds.toLong(),
-                        endTimeMilliseconds.toLong()
-                    )
-                }
-            }
-            listOf(Lyrics(lyricsId, track.title, data.second, Lyrics.Timed(lyrics)))
+            listOf(Lyrics(lyricsId, track.title, data.subtitle, data.lyrics))
         }
         return pagedData.toFeed()
     }
@@ -525,11 +515,7 @@ class YoutubeExtension : ExtensionClient, HomeFeedClient, TrackClient, SearchFee
     override suspend fun onShare(item: EchoMediaItem) = components.shareManager.getShareUrl(item)
     
     override suspend fun radio(item: EchoMediaItem, context: EchoMediaItem?): Radio {
-        val mediaItem = when (item) {
-            is User -> ModelTypeHelper.userToArtist(item)
-            else -> item
-        }
-        return components.radioGenerator.generateRadio(mediaItem, context)
+        return components.radioGenerator.generateRadio(item, context)
     }
     
     override suspend fun loadRadio(radio: Radio): Radio = radio
